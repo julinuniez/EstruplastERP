@@ -27,21 +27,6 @@ interface Cliente {
     LimiteKilosPallet?: number; 
 }
 
-interface ItemReceta {
-    id: number | string; cantidad: number | string; nombreInsumo: string; densidad: number;
-    materiaPrimaId: number; esColor?: boolean; esCarga?: boolean; esBase?: boolean;
-    esBrillo?: boolean; esEstearato?: boolean; esUv?: boolean; esCaucho?: boolean;
-    esFazonInput?: boolean; materialBase?: string;
-    kilosFijos?: number | string;
-    extrusoraDestino?: string;
-    cantidadOriginal?: number;
-    esOriginal?: boolean;
-    agregadoPorCajaColor?: boolean;
-}
-
-const apiUrl = import.meta.env.VITE_API_URL || '/api'; 
-const DENSIDAD_DEFAULT = 1.1;
-
 const loading = ref(false);
 const guardando = ref(false); 
 const mutandoParaGuardar = ref(false); 
@@ -50,7 +35,7 @@ const productos = ref<Producto[]>([])
 const listaInventarioCompleto = ref<any[]>([])
 const listaTodasMateriasPrimas = ref<any[]>([])
 const clientes = ref<Cliente[]>([])
-const recetaDinamica = ref<ItemReceta[]>([])
+const recetaDinamica = ref<any[]>([])
 const stockFazonDetectado = ref<number | null>(null);
 const listaLotesCliente = ref<any[]>([]); 
 const loteFazonSeleccionadoId = ref<string | number>('');
@@ -95,7 +80,8 @@ const form = ref({
     clienteNombre: '',
     porcentajeTolvaA: 0,
     porcentajeTolvaB: 0,
-    porcentajeTolvaC: 0
+    porcentajeTolvaC: 0,
+    tipoBlackout: 'SIMPLE'
 })
 
 const ultimoPedidoGuardado = ref({
@@ -107,19 +93,6 @@ const mostrarOpcionMismoPedido = ref(false);
 
 const usaCoextrusionCalculado = computed(() => recetaDinamica.value.some(r => r.extrusoraDestino === 'A' || r.extrusoraDestino === 'B' || r.extrusoraDestino === 'C'));
 
-const espesorValido = computed(() => {
-    if (limiteMinimo.value === 0 && limiteMaximo.value === 0) return true;
-    const esp = Number(form.value.espesor) || 0;
-    if (esp === 0) return false;
-    if (limiteMaximo.value === 0) return esp >= limiteMinimo.value;
-    return esp >= limiteMinimo.value && esp <= limiteMaximo.value;
-});
-
-const productoSeleccionado = computed(() => productos.value.find(p => p.id === Number(form.value.productoTerminadoId)) || null);
-const clienteSeleccionado = computed(() => clientes.value.find(c => c.id === Number(form.value.clienteId)) || null);
-const densidadPT = computed(() => productoSeleccionado.value?.pesoEspecifico || 1.1);
-
-// 🚀 REEMPLAZA RUBROS TEXTUALES POR LOS NUEVOS IDS DE CATEGORÍA
 const porcentajesPorTolva = computed(() => {
     let sumas = { UNICA: 0, A: 0, B: 0, C: 0 };
     let tieneCoextrusion = false;
@@ -135,7 +108,6 @@ const porcentajesPorTolva = computed(() => {
         const destino = r.extrusoraDestino || r.ExtrusoraDestino || 'UNICA';
         if (destino === 'A' || destino === 'B' || destino === 'C') tieneCoextrusion = true;
 
-        // Categoría 3 = Aditivos. Categoría 5 = Otros.
         if ((catId !== 3 && catId !== 5) || esCargaFisica) {
             if (destino === 'A') sumas.A += Number(r.cantidad || 0);
             else if (destino === 'B') sumas.B += Number(r.cantidad || 0);
@@ -179,7 +151,47 @@ const errorBasePorcentaje = computed(() => {
 
 const porcentajeSoloBase = computed(() => errorBasePorcentaje.value ? 0 : 100);
 
+const productoSeleccionado = computed(() => productos.value.find(p => p.id === Number(form.value.productoTerminadoId)) || null);
+const clienteSeleccionado = computed(() => clientes.value.find(c => c.id === Number(form.value.clienteId)) || null);
+const densidadPT = computed(() => productoSeleccionado.value?.pesoEspecifico || 1.1);
+
+const esProductoBlackout = computed(() => {
+    return productoSeleccionado.value && String(productoSeleccionado.value.nombre || '').toUpperCase().includes('BLACKOUT');
+});
+
 const { factorMerma } = useCalculosProduccion(form, recetaDinamica, productoSeleccionado);
+const kilosCalculados = computed(() => form.value.kilosTotales);
+
+const kilosEstearato = computed(() => {
+    let kilosBase = Number(form.value.kilosTotales);
+    if (isNaN(kilosBase) || kilosBase <= 0) kilosBase = Number(kilosCalculados.value);
+    return kilosBase * 0.0008;
+});
+
+const { 
+    borradorDisponible, revisarBorrador, recuperarBorrador, descartarBorrador, limpiarBorrador
+} = useBorradorProduccion(form, recetaDinamica, mensaje);
+
+const { 
+    listaMasterbatches, idCristal555, mostrarCajaColor, colorFinalParaPDF,
+    clienteTieneFazonActivo, clientesHabilitados, medidasBloqueadas, espesorValido,
+    listaProductosDisponibles, materiasPrimasLimpias, insumosSinStock, hayBloqueoDeStock
+} = useFiltrosProduccion(
+    form, recetaDinamica, productos, clientes, listaTodasMateriasPrimas, 
+    listaInventarioCompleto, productoSeleccionado, clienteSeleccionado, 
+    kilosCalculados, factorMerma, limiteMinimo, limiteMaximo
+);
+
+const todosLosMasterbatches = computed(() => {
+    return listaTodasMateriasPrimas.value
+        .filter(mp => 
+            Number(mp.categoriaInsumoId || mp.CategoriaInsumoId) === 2 || 
+            String(mp.nombre).toUpperCase().includes('MASTERBATCH') || 
+            String(mp.nombre).toUpperCase().includes('MB ') ||
+            String(mp.nombre).toUpperCase().includes('COLOR ')
+        )
+        .sort((a, b) => (a.nombre || '').localeCompare(b.nombre || ''));
+});
 
 const productosDropdownOrdenados = computed(() => {
     if (!listaProductosDisponibles.value) return [];
@@ -191,30 +203,6 @@ const productosDropdownOrdenados = computed(() => {
     });
 });
 
-const kilosCalculados = computed(() => form.value.kilosTotales);
-
-const kilosEstearato = computed(() => {
-    let kilosBase = Number(form.value.kilosTotales);
-    if (isNaN(kilosBase) || kilosBase <= 0) kilosBase = Number(kilosCalculados.value);
-    return kilosBase * 0.0008;
-});
-
-
-const { 
-    borradorDisponible, revisarBorrador, recuperarBorrador, descartarBorrador, limpiarBorrador
-} = useBorradorProduccion(form, recetaDinamica, mensaje);
-
-const { 
-    listaMasterbatches, idCristal555, mostrarCajaColor, colorFinalParaPDF,
-    clienteTieneFazonActivo, clientesHabilitados, medidasBloqueadas,
-    listaProductosDisponibles, materiasPrimasLimpias, insumosSinStock, hayBloqueoDeStock
-} = useFiltrosProduccion(
-    form, recetaDinamica, productos, clientes, listaTodasMateriasPrimas, 
-    listaInventarioCompleto, productoSeleccionado, clienteSeleccionado, 
-    kilosCalculados, factorMerma, limiteMinimo, limiteMaximo
-);
-
-// 🚀 NUEVO MOTOR MATEMÁTICO DE MATRIZ Y CAJAS COMPRIMIBLES (EL CAMINO 2)
 const getCategoriaId = (idMp: number) => {
     const mp = listaTodasMateriasPrimas.value.find(m => m.id === idMp) || listaInventarioCompleto.value.find(m => m.id === idMp);
     if (!mp) return 5;
@@ -222,7 +210,6 @@ const getCategoriaId = (idMp: number) => {
     const catId = Number(mp.categoriaInsumoId || mp.CategoriaInsumoId || 0);
     if (catId > 0 && catId !== 5) return catId;
 
-    // 🚀 SALVAVIDAS: Si el material es viejo y la DB no tiene el ID 4 asignado, lo forzamos por nombre.
     const nombre = String(mp.nombre || mp.Nombre || '').toUpperCase();
     if (nombre.includes('MOLIDO') || nombre.includes('SCRAP') || mp.esScrap || mp.EsScrap) return 4;
     if (nombre.includes('MB ') || nombre.includes('MASTER') || nombre.includes('COLOR')) return 2;
@@ -236,57 +223,61 @@ const recalcularMatrizYProporciones = () => {
     if (mutandoParaGuardar.value || imprimiendoHistorial.value) return;
     if (!recetaDinamica.value || recetaDinamica.value.length === 0) return;
 
-    // 🚀 MISIL RASTREADOR: Función para detectar el "Hueco" de color
     const isGenericColor = (r: any) => {
         if (r.agregadoPorCajaColor) return true;
         if (getCategoriaId(Number(r.materiaPrimaId || r.id)) === 2) return true;
-        
         const n = String(r.nombreInsumo || r.nombreMateriaPrima || '').toUpperCase();
         return n.includes('COLOR') || n.includes('MB ') || n.includes('MASTER') || n.includes('PIGMENTO');
     };
 
-    // 1. Inyectar Color Elegido reemplazando el Genérico
-    if (form.value.masterbatchId && (mostrarCajaColor.value || form.value.esProductoColor)) {
+    const quiereColor = (mostrarCajaColor.value || form.value.esProductoColor || esProductoBlackout.value) && tipoSalidaVisual.value !== 'NATURAL';
+
+    // 1. GESTIÓN DEL COLOR Y BLACKOUT
+    if (form.value.masterbatchId && quiereColor) {
         const mpColorElegido = listaTodasMateriasPrimas.value.find(m => m.id === form.value.masterbatchId);
         
         if (mpColorElegido) {
-            let itemColorBase = recetaDinamica.value.find(isGenericColor);
+            // 🚀 Determinamos el porcentaje: 5% o 10% si es blackout, sino 2% por defecto
+            let porcBase = 2;
+            if (esProductoBlackout.value) {
+                porcBase = form.value.tipoBlackout === 'DOBLE' ? 10 : 5;
+            }
 
+            let itemColorBase = recetaDinamica.value.find(isGenericColor);
+            
             if (itemColorBase) {
-                // 🚀 REEMPLAZO EXACTO EN LA MISMA TOLVA
                 itemColorBase.materiaPrimaId = mpColorElegido.id;
                 itemColorBase.nombreInsumo = mpColorElegido.nombre;
                 itemColorBase.densidad = mpColorElegido.pesoEspecifico || 1.1;
                 itemColorBase.agregadoPorCajaColor = true;
                 
-                if (Number(itemColorBase.cantidadOriginal || 0) === 0) {
-                    itemColorBase.cantidadOriginal = 2; 
+                if (esProductoBlackout.value) {
+                    itemColorBase.cantidadOriginal = porcBase;
+                } else if (Number(itemColorBase.cantidadOriginal || 0) === 0) {
+                    itemColorBase.cantidadOriginal = 2;
                 }
             } else {
-                // 🚀 PLAN B: Buscamos al Virgen y nos pegamos a su misma tolva.
                 const itemVirgen = recetaDinamica.value.find(r => getCategoriaId(Number(r.materiaPrimaId || r.id)) === 1);
-                
-                // 🔥 TS FIX: Solo usamos extrusoraDestino en minúscula
                 const destinoIdeal = itemVirgen ? String(itemVirgen.extrusoraDestino || 'UNICA').toUpperCase() : 'UNICA';
-                
                 recetaDinamica.value.push({
                     id: 'color_caja_' + Date.now(),
                     materiaPrimaId: mpColorElegido.id,
                     nombreInsumo: mpColorElegido.nombre,
-                    cantidadOriginal: 2, 
-                    cantidad: 2, 
+                    cantidadOriginal: porcBase, 
+                    cantidad: porcBase.toFixed(2), 
                     densidad: mpColorElegido.pesoEspecifico || 1.1,
                     agregadoPorCajaColor: true,
                     extrusoraDestino: destinoIdeal,
-                    esOriginal: false 
+                    esOriginal: false,
+                    clienteId: mpColorElegido.clienteId || 0
                 });
             }
         }
     } else {
         recetaDinamica.value = recetaDinamica.value.filter(r => {
-            if (r.agregadoPorCajaColor) {
+            if (isGenericColor(r)) {
                 if (r.esOriginal) {
-                    r.cantidadOriginal = 0; 
+                    r.cantidad = "0.00";
                     r.nombreInsumo = "SIN COLOR (APAGADO)";
                     return true;
                 }
@@ -296,99 +287,272 @@ const recalcularMatrizYProporciones = () => {
         });
     }
 
-    console.groupCollapsed("🐞 DEBUG: COMPRESIÓN DE LA MATRIZ");
-
-    // 2. Procesar cada Tolva Independiente
     const tolvas = ['UNICA', 'A', 'B', 'C'];
     
     tolvas.forEach(tolva => {
-        // 🔥 TS FIX: Solo usamos extrusoraDestino en minúscula
         const itemsTolva = recetaDinamica.value.filter(r => String(r.extrusoraDestino || 'UNICA').toUpperCase() === tolva);
         if (itemsTolva.length === 0) return;
 
-        // Separar Invasores (ID 4: Scrap/Molido) de la Matriz (Resto)
+        const colores = itemsTolva.filter(r => isGenericColor(r) && tipoSalidaVisual.value !== 'NATURAL');
         const invasores = itemsTolva.filter(r => getCategoriaId(Number(r.materiaPrimaId || r.id)) === 4);
-        const matriz = itemsTolva.filter(r => getCategoriaId(Number(r.materiaPrimaId || r.id)) !== 4);
+        const matriz = itemsTolva.filter(r => getCategoriaId(Number(r.materiaPrimaId || r.id)) !== 4 && !isGenericColor(r));
 
-        let sumaInvasores = 0;
-        invasores.forEach(inv => {
-            if (inv.cantidadOriginal === undefined) inv.cantidadOriginal = Number(inv.cantidad || 0);
-            sumaInvasores += Number(inv.cantidadOriginal);
-            inv.cantidad = Number(inv.cantidadOriginal).toFixed(2);
+        let sumaColor = 0;
+        colores.forEach(c => {
+            c.cantidad = Number(c.cantidadOriginal || 2).toFixed(2);
+            sumaColor += Number(c.cantidad);
         });
 
-        // Calcular espacio libre para la Matriz
-        sumaInvasores = Math.min(sumaInvasores, 99.99);
-        const espacioLibre = 100 - sumaInvasores;
+        // 🚀 LÓGICA DE INVASORES (MOLIDOS Y FAZÓN)
+        let sumaInvasoresFinal = 0;
+        
+        if (invasores.length > 0) {
+            const manuales = invasores.filter(inv => !inv.esOriginal);
+            const originales = invasores.filter(inv => inv.esOriginal);
 
-        console.log(`Tolva ${tolva}: Molido ocupa ${sumaInvasores}%. Espacio para Matriz: ${espacioLibre}%`);
-
-        // Balanceo interno de la Matriz (Base = 100 - Dependientes)
-        let sumaDependientes = 0;
-        const bases = matriz.filter(r => getCategoriaId(Number(r.materiaPrimaId || r.id)) === 1);
-        const dependientes = matriz.filter(r => getCategoriaId(Number(r.materiaPrimaId || r.id)) !== 1);
-
-        dependientes.forEach(dep => {
-            if (dep.cantidadOriginal === undefined) dep.cantidadOriginal = Number(dep.cantidad || 0);
-            sumaDependientes += Number(dep.cantidadOriginal);
-        });
-
-        if (bases.length > 0) {
-            const restoParaBase = Math.max(0, 100 - sumaDependientes);
-            let sumaBasesOrig = bases.reduce((acc, b) => acc + Number(b.cantidadOriginal || 0), 0);
-            if (sumaBasesOrig > 0) {
-                bases.forEach(b => {
-                    const peso = Number(b.cantidadOriginal || 0) / sumaBasesOrig;
-                    b.cantidadOriginal = restoParaBase * peso;
-                });
+            let sumaManuales = manuales.reduce((acc, inv) => acc + Number(inv.cantidadOriginal || 0), 0);
+            
+            if (sumaManuales >= (100 - sumaColor)) {
+                const factor = (100 - sumaColor) / sumaManuales;
+                manuales.forEach(inv => inv.cantidad = (Number(inv.cantidadOriginal) * factor).toFixed(2));
+                originales.forEach(inv => inv.cantidad = "0.00");
             } else {
-                if (bases[0]) bases[0].cantidadOriginal = restoParaBase;
+                manuales.forEach(inv => inv.cantidad = Number(inv.cantidadOriginal).toFixed(2));
+                
+                let espacioRestante = 100 - sumaColor - sumaManuales;
+                let sumaOriginales = originales.reduce((acc, inv) => acc + Number(inv.cantidadOriginal || 0), 0);
+
+                if (sumaOriginales > espacioRestante) {
+                    const factor = espacioRestante / sumaOriginales;
+                    originales.forEach(inv => inv.cantidad = (Number(inv.cantidadOriginal) * factor).toFixed(2));
+                } else if (matriz.length === 0 && originales.length > 0) {
+                    const factorRebote = espacioRestante / (sumaOriginales || 1);
+                    originales.forEach(inv => inv.cantidad = (Number(inv.cantidadOriginal) * factorRebote).toFixed(2));
+                } else {
+                    originales.forEach(inv => inv.cantidad = Number(inv.cantidadOriginal).toFixed(2));
+                }
+            }
+
+            invasores.forEach(inv => sumaInvasoresFinal += Number(inv.cantidad));
+        }
+
+        // 🚀 LÓGICA DE MATRIZ (VIRGEN Y ADITIVOS COMO COMODÍN)
+        const espacioLibreParaMatriz = Math.max(0, 100 - sumaColor - sumaInvasoresFinal);
+
+        if (matriz.length > 0) {
+            let sumaDependientes = 0;
+            const bases = matriz.filter(r => getCategoriaId(Number(r.materiaPrimaId || r.id)) === 1);
+            const dependientes = matriz.filter(r => getCategoriaId(Number(r.materiaPrimaId || r.id)) !== 1);
+
+            dependientes.forEach(dep => {
+                dep.cantidad = Number(dep.cantidadOriginal || 0).toFixed(2);
+                sumaDependientes += Number(dep.cantidad);
+            });
+
+            if (bases.length > 0) {
+                const restoParaBase = Math.max(0, espacioLibreParaMatriz - sumaDependientes);
+                let sumaBasesOrig = bases.reduce((acc, b) => acc + Number(b.cantidadOriginal || 0), 0);
+                
+                if (sumaBasesOrig > 0) {
+                    bases.forEach(b => {
+                        const peso = Number(b.cantidadOriginal || 0) / sumaBasesOrig;
+                        b.cantidad = (restoParaBase * peso).toFixed(2);
+                    });
+                } else {
+                    if (bases[0]) bases[0].cantidad = restoParaBase.toFixed(2);
+                }
+            }
+        }
+    });
+};
+
+const recetaConExtrasParaVista = computed(() => {
+    const formAny = form.value as any; 
+    const kilosNetos = Number(form.value.kilosTotales || formAny.kilosEstimados || formAny.kilos || 1);
+    const desp = Number(form.value.merma || formAny.desperdicio || 8);
+    const kilosBrutos = kilosNetos * (1 + (desp / 100)); 
+
+    let listaFinal: any[] = [];
+
+    if (imprimiendoHistorial.value) {
+        listaFinal = recetaDinamica.value.map(r => {
+            const rAny = r as any; 
+            const porcentaje = Number(r.cantidad || rAny.porcentaje || 0);
+            const kFijo = (kilosBrutos * porcentaje) / 100;
+            return { ...r, cantidad: porcentaje.toFixed(2), kilosFijos: kFijo.toFixed(2) };
+        });
+    } else {
+        listaFinal = recetaDinamica.value
+            .filter(r => {
+                const n = (r.nombreInsumo || '').toUpperCase();
+                return !n.includes('ESTEARATO') && !n.includes('BRILLO') && !n.includes('CRISTAL') && !n.includes('UV') && !n.includes('CAUCHO') && !n.includes('CARGA') && !n.includes('CARBONATO') && !n.includes('TIZA');
+            }).map(r => ({ ...r })); 
+
+        const usaCoextrusion = usaCoextrusionCalculado.value;
+        const porcA = usaCoextrusion ? Number(form.value.porcentajeTolvaA) : 100;
+        const porcB = usaCoextrusion ? Number(form.value.porcentajeTolvaB) : 100;
+        const porcC = usaCoextrusion ? Number(form.value.porcentajeTolvaC) : 100;
+
+        const kilosCapaA = kilosBrutos * (porcA / 100);
+        const kilosMasaB = kilosBrutos * (porcB / 100);
+        const kilosCapaC = kilosBrutos * (porcC / 100);
+
+        const tolvaCapa = usaCoextrusion ? 'A' : 'UNICA';
+        const tolvaMasa = usaCoextrusion ? 'B' : 'UNICA';
+
+        const cargaPorc = Number(form.value.aditivoCarga || 0);
+        if (cargaPorc > 0) {
+            listaFinal.forEach(r => {
+                const destino = r.extrusoraDestino || 'UNICA';
+                if (destino === tolvaMasa) r.cantidad = (Number(r.cantidad || 0) * ((100 - cargaPorc) / 100)).toFixed(2);
+            });
+        }
+
+        listaFinal.forEach(r => {
+            const destino = r.extrusoraDestino || 'UNICA';
+            let kilosDeLaTolva = kilosBrutos;
+            if (destino === 'A') kilosDeLaTolva = kilosCapaA;
+            if (destino === 'B') kilosDeLaTolva = kilosMasaB;
+            if (destino === 'C') kilosDeLaTolva = kilosCapaC;
+            r.kilosFijos = ((kilosDeLaTolva * Number(r.cantidad)) / 100).toFixed(2);
+        });
+
+        const buscarInsumoDb = (keywords: string[]) => {
+            return listaTodasMateriasPrimas.value.find(mp => keywords.some(kw => (mp.nombre || '').toUpperCase().includes(kw))) 
+                || listaInventarioCompleto.value.find(mp => keywords.some(kw => (mp.nombre || '').toUpperCase().includes(kw)));
+        };
+
+        const est = buscarInsumoDb(['ESTEARATO']);
+        if (est && kilosEstearato.value > 0) {
+            listaFinal.push({ id: 'estearato-fijo', materiaPrimaId: est.id, nombreInsumo: `🧪 ${est.nombre}`, densidad: est.pesoEspecifico || 1, esEstearato: true, cantidad: 0.08, kilosFijos: kilosEstearato.value.toFixed(2), extrusoraDestino: tolvaMasa });
+        }
+        
+        if (form.value.conBrillo && form.value.porcBrillo > 0) {
+            const kwBrillo = form.value.tipoBrillo === '555' ? '555' : '777';
+            let mpBrillo = buscarInsumoDb([`CRISTAL ${kwBrillo}`, `BRILLO ${kwBrillo}`, 'CRISTAL', 'BRILLO']);
+            if (mpBrillo) {
+                const kAditivo = ((tolvaCapa === 'A' ? kilosCapaA : kilosBrutos) * form.value.porcBrillo / 100).toFixed(2);
+                listaFinal.push({ id: 'brillo-fijo', materiaPrimaId: mpBrillo.id, nombreInsumo: `✨ ${mpBrillo.nombre}`, densidad: mpBrillo.pesoEspecifico || 1, cantidad: form.value.porcBrillo, kilosFijos: kAditivo, extrusoraDestino: tolvaCapa });
             }
         }
 
-        // 3. Aplicar la Compresión de la Matriz al Espacio Libre
-        matriz.forEach(item => {
-            const cat = getCategoriaId(Number(item.materiaPrimaId || item.id));
-            const porcentajeEnMatriz = Number(item.cantidadOriginal || 0);
-            const valorComprimido = (porcentajeEnMatriz / 100) * espacioLibre;
-            item.cantidad = valorComprimido.toFixed(2);
-            
-            console.log(` - [Cat ${cat}] ${item.nombreInsumo}: Era ${porcentajeEnMatriz}% -> Queda en ${valorComprimido.toFixed(2)}%`);
-        });
-    });
+        if (form.value.aditivoUV && form.value.porcentajeUv > 0) {
+            const mpUV = buscarInsumoDb(['UV']);
+            if (mpUV) {
+                const kAditivo = ((tolvaCapa === 'A' ? kilosCapaA : kilosBrutos) * form.value.porcentajeUv / 100).toFixed(2);
+                listaFinal.push({ id: 'uv-fijo', materiaPrimaId: mpUV.id, nombreInsumo: `☀️ ${mpUV.nombre}`, densidad: mpUV.pesoEspecifico || 1, cantidad: form.value.porcentajeUv, kilosFijos: kAditivo, extrusoraDestino: tolvaCapa });
+            }
+        }
+        
+        if (form.value.aditivoCaucho && form.value.porcentajeCaucho > 0) {
+            const mpCaucho = buscarInsumoDb(['CAUCHO']);
+            if (mpCaucho) {
+                const kAditivo = ((tolvaMasa === 'B' ? kilosMasaB : kilosBrutos) * form.value.porcentajeCaucho / 100).toFixed(2);
+                listaFinal.push({ id: 'caucho-fijo', materiaPrimaId: mpCaucho.id, nombreInsumo: `🚜 ${mpCaucho.nombre}`, densidad: mpCaucho.pesoEspecifico || 1, cantidad: form.value.porcentajeCaucho, kilosFijos: kAditivo, extrusoraDestino: tolvaMasa });
+            }
+        }
+
+        if (cargaPorc > 0) {
+            const mpCarga = buscarInsumoDb(['CARGA', 'CARBONATO', 'TIZA']);
+            if (mpCarga) {
+                const kAditivo = ((tolvaMasa === 'B' ? kilosMasaB : kilosBrutos) * cargaPorc / 100).toFixed(2);
+                listaFinal.push({ id: 'carga-fija', materiaPrimaId: mpCarga.id, nombreInsumo: `🪨 ${mpCarga.nombre}`, densidad: mpCarga.pesoEspecifico || 1, cantidad: cargaPorc, kilosFijos: kAditivo, extrusoraDestino: tolvaMasa });
+            }
+        }
+    }
+
+    const esVirgen = (r: any) => {
+        const n = String(r.nombreInsumo || r.nombreMateriaPrima || '').toUpperCase();
+        if (n.includes('TUTI') || n.includes('MOLIDO') || n.includes('SCRAP') || n.includes('RECUPERADO')) return false;
+        if (r.esBase) return true;
+        const mpId = Number(r.materiaPrimaId || r.id);
+        const mpMaestra = listaTodasMateriasPrimas.value.find((m: any) => m.id === mpId) || listaInventarioCompleto.value.find((m: any) => m.id === mpId);
+        if (mpMaestra && Number(mpMaestra.categoriaInsumoId || mpMaestra.CategoriaInsumoId) === 1) return true;
+        return n.includes('PAI') || n.includes('ALTO IMPACTO') || n.includes('PEAD') || n.includes('ABS') || n.includes('POLIPROPILENO') || n.includes('PP ') || n.includes('FREON');
+    };
+
+    const tolvasPresentes = [...new Set(listaFinal.map(r => r.extrusoraDestino || 'UNICA'))];
     
-    console.groupEnd();
-};
-const todosLosMasterbatches = computed(() => {
-    return listaTodasMateriasPrimas.value
-        .filter(mp => 
-            Number(mp.categoriaInsumoId || mp.CategoriaInsumoId) === 2 || 
-            String(mp.nombre).toUpperCase().includes('MASTERBATCH') || 
-            String(mp.nombre).toUpperCase().includes('MB ') ||
-            String(mp.nombre).toUpperCase().includes('COLOR ')
-        )
-        .sort((a, b) => (a.nombre || '').localeCompare(b.nombre || ''));
+    tolvasPresentes.forEach(tolva => {
+        const itemsTolva = listaFinal.filter(r => (r.extrusoraDestino || 'UNICA') === tolva);
+        
+        let kilosVirgenTolva = 0;
+        itemsTolva.forEach(r => { if (esVirgen(r)) kilosVirgenTolva += Number(r.kilosFijos || 0); });
+
+        if (kilosVirgenTolva > 0) {
+            let virgenRedondeado = Math.floor(kilosVirgenTolva / 25) * 25;
+            if (virgenRedondeado < 25) virgenRedondeado = 25; 
+
+            const factorEscala = virgenRedondeado / kilosVirgenTolva;
+
+            itemsTolva.forEach(r => {
+                r.kilosFijos = (Number(r.kilosFijos || 0) * factorEscala).toFixed(2);
+            });
+        }
+    });
+
+    return listaFinal.map(r => {
+        let nombreMostrar = r.nombreInsumo || '';
+        const idCli = Number(r.clienteId || 0);
+        
+        if (idCli > 1) {
+            const cli = clientes.value.find(c => c.id === idCli);
+            if (cli && !nombreMostrar.includes('(DE ')) {
+                nombreMostrar = `${nombreMostrar} (DE ${cli.razonSocial.toUpperCase()})`;
+            }
+        }
+
+        return { 
+            ...r, 
+            nombreInsumo: nombreMostrar,
+            cantidad: Number(r.cantidad || 0).toFixed(2), 
+            kilosFijos: Number(r.kilosFijos || 0).toFixed(2) 
+        };
+    });
 });
+
 
 const onAgregarInsumo = (insumo: any) => {
     const idMp = Number(insumo.id);
     const destino = insumo.extrusoraDestino || 'UNICA';
+    
+    const mp = listaTodasMateriasPrimas.value.find(m => m.id === idMp) || listaInventarioCompleto.value.find(m => m.id === idMp);
+    const n = String(mp ? (mp.nombre || mp.Nombre) : '').toUpperCase();
+    const cant = Number(insumo.porcentaje);
+
+    if (n.includes('CARGA') || n.includes('CARBONATO') || n.includes('TIZA')) {
+        form.value.aditivoCarga = cant; return;
+    }
+    if (n.includes('UV')) {
+        form.value.aditivoUV = true; form.value.porcentajeUv = cant; return;
+    }
+    if (n.includes('CAUCHO')) {
+        form.value.aditivoCaucho = true; form.value.porcentajeCaucho = cant; return;
+    }
+    if (n.includes('BRILLO') || n.includes('CRISTAL')) {
+        form.value.conBrillo = true; form.value.porcBrillo = cant;
+        form.value.tipoBrillo = n.includes('555') ? '555' : '777'; return;
+    }
+
     const index = recetaDinamica.value.findIndex(r => Number(r.materiaPrimaId) === idMp && (r.extrusoraDestino || 'UNICA') === destino);
     
-    // 🚀 FIX 3: Validación TypeScript extra en el array
     if (index !== -1 && recetaDinamica.value[index]) {
-        recetaDinamica.value[index].cantidadOriginal = Number(insumo.porcentaje);
+        recetaDinamica.value[index].cantidadOriginal = cant;
     } else {
-        const mp = listaTodasMateriasPrimas.value.find(m => m.id === idMp) || listaInventarioCompleto.value.find(m => m.id === idMp);
+        // 🚀 MEJORA: Etiquetar dueño del material en agregados manuales
+        let idDuenioReal = 0;
+        if (mp) idDuenioReal = Number(mp.clienteId || mp.ClienteId || 0);
+
         recetaDinamica.value.push({
             id: 'extra_' + Date.now(),
             materiaPrimaId: idMp,
             nombreInsumo: mp ? (mp.nombre || mp.Nombre) : 'Insumo',
-            cantidadOriginal: Number(insumo.porcentaje),
-            cantidad: Number(insumo.porcentaje).toFixed(2),
+            cantidadOriginal: cant,
+            cantidad: cant.toFixed(2),
             densidad: mp ? (mp.pesoEspecifico || 1.1) : 1.1,
             extrusoraDestino: destino,
-            esOriginal: false
+            esOriginal: false,
+            clienteId: idDuenioReal
         });
     }
     recalcularMatrizYProporciones(); 
@@ -409,7 +573,7 @@ const {
 } = useFazonProduccion(
     recetaDinamica, listaInventarioCompleto, listaTodasMateriasPrimas,
     listaLotesCliente, loteFazonSeleccionadoId, stockFazonDetectado, 
-    clienteTieneFazonActivo, recalcularMatrizYProporciones // 🚀 Llama a la nueva función
+    clienteTieneFazonActivo, recalcularMatrizYProporciones 
 );
 
 const { 
@@ -459,7 +623,6 @@ async function CargarDatosProductos(id: number) {
                 form.value.porcentajeTolvaA = 100; form.value.porcentajeTolvaB = 0; form.value.porcentajeTolvaC = 0;
             }
 
-            // 🚀 RESET DE CAJAS DE ADITIVOS PARA NO ARRASTRAR DATOS VIEJOS
             form.value.aditivoCarga = 0;
             form.value.conBrillo = false;
             form.value.porcBrillo = 0;
@@ -467,6 +630,7 @@ async function CargarDatosProductos(id: number) {
             form.value.porcentajeUv = 0;
             form.value.aditivoCaucho = false;
             form.value.porcentajeCaucho = 0;
+            form.value.tipoBlackout = 'SIMPLE';
 
             const nuevaReceta: any[] = [];
 
@@ -479,18 +643,14 @@ async function CargarDatosProductos(id: number) {
                 const n = String(r.nombreInsumo || r.nombreMateriaPrima || mp?.nombre || '').toUpperCase();
                 const cant = Number(r.cantidad || r.porcentaje || 0);
 
-                // 🚀 ENRUTADOR INTELIGENTE: Deriva los aditivos a sus propias cajas en la interfaz
                 if (n.includes('CARGA') || n.includes('CARBONATO') || n.includes('TIZA')) {
                     form.value.aditivoCarga = cant;
                 } else if (n.includes('UV')) {
-                    form.value.aditivoUV = true;
-                    form.value.porcentajeUv = cant;
+                    form.value.aditivoUV = true; form.value.porcentajeUv = cant;
                 } else if (n.includes('CAUCHO')) {
-                    form.value.aditivoCaucho = true;
-                    form.value.porcentajeCaucho = cant;
+                    form.value.aditivoCaucho = true; form.value.porcentajeCaucho = cant;
                 } else if (n.includes('BRILLO') || n.includes('CRISTAL')) {
-                    form.value.conBrillo = true;
-                    form.value.porcBrillo = cant;
+                    form.value.conBrillo = true; form.value.porcBrillo = cant;
                     form.value.tipoBrillo = n.includes('555') ? '555' : '777';
                 } else if (n.includes('ESTEARATO')) {
                     form.value.conEstearato = true;
@@ -573,7 +733,6 @@ watch(() => form.value.productoTerminadoId, async (nuevoProdId) => {
     form.value.merma = 8;
     tipoSalidaVisual.value = 'NORMAL';
     
-    // 🚀 LIMPIEZA DE ARRASTRE PARA BOBINAS
     if (!imprimiendoHistorial.value) {
         form.value.largo = 0;
         form.value.kilosPorBobina = 0;
@@ -592,20 +751,15 @@ watch(() => form.value.productoTerminadoId, async (nuevoProdId) => {
     }
 });
 
-watch(() => listaInventarioCompleto.value?.length, (nuevoLargo) => {
-    if (nuevoLargo && nuevoLargo > 0 && form.value.productoTerminadoId && form.value.clienteId) {
-        cargarLotesFazonSeguro();
-    }
-});
-
-// 🚀 AHORA EL WATCH DEL COLOR TAMBIÉN LLAMA AL COMPRESOR DE MATRIZ
 watch(
     [
         () => form.value.masterbatchId, () => form.value.aditivoCarga, 
         () => form.value.porcBrillo, 
         () => form.value.aditivoUV, () => form.value.porcentajeUv, 
         () => form.value.aditivoCaucho, () => form.value.porcentajeCaucho,
-        () => form.value.conBrillo, () => form.value.tipoBrillo
+        () => form.value.conBrillo, () => form.value.tipoBrillo,
+        () => form.value.tipoBlackout,
+        tipoSalidaVisual 
     ],
     () => {
         if (imprimiendoHistorial.value || mutandoParaGuardar.value) return;
@@ -614,14 +768,11 @@ watch(
 );
 
 watch(() => form.value.espesor, (v) => { 
-    // Solo bloqueamos si es una orden nueva, respetando las históricas
-    if (v < 1 && !imprimiendoHistorial.value && !form.value.productoTerminadoId) {
-        form.value.conBrillo = false; 
-    } 
+    if (v < 1 && !imprimiendoHistorial.value && !form.value.productoTerminadoId) form.value.conBrillo = false; 
 });
 watch(() => form.value.conBrillo, (v) => { if (!v) form.value.llevaFilm = false; });
 
-// 🚀 MOTOR MATEMÁTICO BLINDADO
+// 🚀 REACTIVIDAD GEOMÉTRICA INSTANTÁNEA (En el navegador)
 watch(
     [ () => form.value.ancho, () => form.value.espesor, () => form.value.kilosPorBobina, () => densidadPT.value, () => form.value.esBobina ], 
     () => {
@@ -721,144 +872,22 @@ onMounted(async () => {
     await cargarNotaPedidoSugerida();
 });
 
-const recetaConExtrasParaVista = computed(() => {
-    const formAny = form.value as any; 
-    const kilosNetos = Number(form.value.kilosTotales || formAny.kilosEstimados || formAny.kilos || 1);
-    const desp = Number(form.value.merma || formAny.desperdicio || 8);
-    const kilosBrutos = kilosNetos * (1 + (desp / 100)); 
-
-    let listaFinal: any[] = [];
-
-    // 1. Recrear Kilos Fijos (Historial o Vivo)
-    if (imprimiendoHistorial.value) {
-        listaFinal = recetaDinamica.value.map(r => {
-            const rAny = r as any; 
-            const porcentaje = Number(r.cantidad || rAny.porcentaje || 0);
-            const kFijo = (kilosBrutos * porcentaje) / 100;
-            return { ...r, cantidad: porcentaje.toFixed(2), kilosFijos: kFijo.toFixed(2) };
-        });
-    } else {
-        listaFinal = recetaDinamica.value
-            .filter(r => {
-                const n = (r.nombreInsumo || '').toUpperCase();
-                return !n.includes('ESTEARATO') && !n.includes('BRILLO') && !n.includes('CRISTAL') && !n.includes('UV') && !n.includes('CAUCHO') && !n.includes('CARGA') && !n.includes('CARBONATO') && !n.includes('TIZA');
-            }).map(r => ({ ...r })); 
-
-        const usaCoextrusion = usaCoextrusionCalculado.value;
-        const porcA = usaCoextrusion ? Number(form.value.porcentajeTolvaA) : 100;
-        const porcB = usaCoextrusion ? Number(form.value.porcentajeTolvaB) : 100;
-        const porcC = usaCoextrusion ? Number(form.value.porcentajeTolvaC) : 100;
-
-        const kilosCapaA = kilosBrutos * (porcA / 100);
-        const kilosMasaB = kilosBrutos * (porcB / 100);
-        const kilosCapaC = kilosBrutos * (porcC / 100);
-
-        const tolvaCapa = usaCoextrusion ? 'A' : 'UNICA';
-        const tolvaMasa = usaCoextrusion ? 'B' : 'UNICA';
-
-        const cargaPorc = Number(form.value.aditivoCarga || 0);
-        if (cargaPorc > 0) {
-            listaFinal.forEach(r => {
-                const destino = r.extrusoraDestino || 'UNICA';
-                if (destino === tolvaMasa) r.cantidad = (Number(r.cantidad || 0) * ((100 - cargaPorc) / 100)).toFixed(2);
-            });
-        }
-
-        listaFinal.forEach(r => {
-            const destino = r.extrusoraDestino || 'UNICA';
-            let kilosDeLaTolva = kilosBrutos;
-            if (destino === 'A') kilosDeLaTolva = kilosCapaA;
-            if (destino === 'B') kilosDeLaTolva = kilosMasaB;
-            if (destino === 'C') kilosDeLaTolva = kilosCapaC;
-            r.kilosFijos = ((kilosDeLaTolva * Number(r.cantidad)) / 100).toFixed(2);
-        });
-
-        const buscarInsumoDb = (keywords: string[]) => {
-            return listaTodasMateriasPrimas.value.find(mp => keywords.some(kw => (mp.nombre || '').toUpperCase().includes(kw))) 
-                || listaInventarioCompleto.value.find(mp => keywords.some(kw => (mp.nombre || '').toUpperCase().includes(kw)));
-        };
-
-        const est = buscarInsumoDb(['ESTEARATO']);
-        if (est && kilosEstearato.value > 0) {
-            listaFinal.push({ id: 'estearato-fijo', materiaPrimaId: est.id, nombreInsumo: `🧪 ${est.nombre}`, densidad: est.pesoEspecifico || 1, esEstearato: true, cantidad: 0.08, kilosFijos: kilosEstearato.value.toFixed(2), extrusoraDestino: tolvaMasa });
-        }
-        
-        if (form.value.conBrillo && form.value.porcBrillo > 0) {
-            const kwBrillo = form.value.tipoBrillo === '555' ? '555' : '777';
-            let mpBrillo = buscarInsumoDb([`CRISTAL ${kwBrillo}`, `BRILLO ${kwBrillo}`, 'CRISTAL', 'BRILLO']);
-            if (mpBrillo) {
-                const kAditivo = ((tolvaCapa === 'A' ? kilosCapaA : kilosBrutos) * form.value.porcBrillo / 100).toFixed(2);
-                listaFinal.push({ id: 'brillo-fijo', materiaPrimaId: mpBrillo.id, nombreInsumo: `✨ ${mpBrillo.nombre}`, densidad: mpBrillo.pesoEspecifico || 1, cantidad: form.value.porcBrillo, kilosFijos: kAditivo, extrusoraDestino: tolvaCapa });
-            }
-        }
-
-        if (form.value.aditivoUV && form.value.porcentajeUv > 0) {
-            const mpUV = buscarInsumoDb(['UV']);
-            if (mpUV) {
-                const kAditivo = ((tolvaCapa === 'A' ? kilosCapaA : kilosBrutos) * form.value.porcentajeUv / 100).toFixed(2);
-                listaFinal.push({ id: 'uv-fijo', materiaPrimaId: mpUV.id, nombreInsumo: `☀️ ${mpUV.nombre}`, densidad: mpUV.pesoEspecifico || 1, cantidad: form.value.porcentajeUv, kilosFijos: kAditivo, extrusoraDestino: tolvaCapa });
-            }
-        }
-        
-        if (form.value.aditivoCaucho && form.value.porcentajeCaucho > 0) {
-            const mpCaucho = buscarInsumoDb(['CAUCHO']);
-            if (mpCaucho) {
-                const kAditivo = ((tolvaMasa === 'B' ? kilosMasaB : kilosBrutos) * form.value.porcentajeCaucho / 100).toFixed(2);
-                listaFinal.push({ id: 'caucho-fijo', materiaPrimaId: mpCaucho.id, nombreInsumo: `🚜 ${mpCaucho.nombre}`, densidad: mpCaucho.pesoEspecifico || 1, cantidad: form.value.porcentajeCaucho, kilosFijos: kAditivo, extrusoraDestino: tolvaMasa });
-            }
-        }
-
-        if (cargaPorc > 0) {
-            const mpCarga = buscarInsumoDb(['CARGA', 'CARBONATO', 'TIZA']);
-            if (mpCarga) {
-                const kAditivo = ((tolvaMasa === 'B' ? kilosMasaB : kilosBrutos) * cargaPorc / 100).toFixed(2);
-                listaFinal.push({ id: 'carga-fija', materiaPrimaId: mpCarga.id, nombreInsumo: `🪨 ${mpCarga.nombre}`, densidad: mpCarga.pesoEspecifico || 1, cantidad: cargaPorc, kilosFijos: kAditivo, extrusoraDestino: tolvaMasa });
-            }
-        }
-    }
-
-    // 🚀 2. ESCALADO PROPORCIONAL DE BOLSAS POR TOLVA
-    const esVirgen = (r: any) => {
-        const n = String(r.nombreInsumo || r.nombreMateriaPrima || '').toUpperCase();
-        if (n.includes('TUTI') || n.includes('MOLIDO') || n.includes('SCRAP') || n.includes('RECUPERADO')) return false;
-        if (r.esBase) return true;
-        const mpId = Number(r.materiaPrimaId || r.id);
-        const mpMaestra = listaTodasMateriasPrimas.value.find((m: any) => m.id === mpId) || listaInventarioCompleto.value.find((m: any) => m.id === mpId);
-        if (mpMaestra && Number(mpMaestra.categoriaInsumoId || mpMaestra.CategoriaInsumoId) === 1) return true;
-        return n.includes('PAI') || n.includes('ALTO IMPACTO') || n.includes('PEAD') || n.includes('ABS') || n.includes('POLIPROPILENO') || n.includes('PP ') || n.includes('FREON');
-    };
-
-    const tolvasPresentes = [...new Set(listaFinal.map(r => r.extrusoraDestino || 'UNICA'))];
-    
-    tolvasPresentes.forEach(tolva => {
-        const itemsTolva = listaFinal.filter(r => (r.extrusoraDestino || 'UNICA') === tolva);
-        
-        let kilosVirgenTolva = 0;
-        itemsTolva.forEach(r => { if (esVirgen(r)) kilosVirgenTolva += Number(r.kilosFijos || 0); });
-
-        if (kilosVirgenTolva > 0) {
-            // Redondea ABAJO a la bolsa cerrada
-            let virgenRedondeado = Math.floor(kilosVirgenTolva / 25) * 25;
-            if (virgenRedondeado < 25) virgenRedondeado = 25; // Seguro anti-cero absoluto
-
-            const factorEscala = virgenRedondeado / kilosVirgenTolva;
-
-            // Escala TODO el bloque de esa Tolva de forma perfecta (incluido Masterbatch y Cargas)
-            itemsTolva.forEach(r => {
-                r.kilosFijos = (Number(r.kilosFijos || 0) * factorEscala).toFixed(2);
-            });
-        }
-    });
-
-    return listaFinal.map(r => ({ ...r, cantidad: Number(r.cantidad || 0).toFixed(2), kilosFijos: Number(r.kilosFijos || 0).toFixed(2) }));
-});
-
 const procesarGuardado = async () => {
     if (guardando.value) return; 
     error.value = ''; 
     mostrarOpcionMismoPedido.value = false; 
     
     mutandoParaGuardar.value = true;
+    
+    // 🚀 MEJORA: Añadir el nivel de Blackout a las observaciones si no está ya
+    if (esProductoBlackout.value) {
+        const obsActual = form.value.observacion || '';
+        const tagBlackout = `[BLACKOUT ${form.value.tipoBlackout}]`;
+        if (!obsActual.includes(tagBlackout)) {
+            form.value.observacion = obsActual ? `${tagBlackout} ${obsActual}` : tagBlackout;
+        }
+    }
+
     const copiaProfundaOriginal = JSON.parse(JSON.stringify(recetaDinamica.value));
     const usaCoextrusion = usaCoextrusionCalculado.value;
     const tolvaCapa = usaCoextrusion ? 'A' : 'UNICA';
@@ -894,14 +923,11 @@ const procesarGuardado = async () => {
 
     const cargaPorc = Number(form.value.aditivoCarga || 0);
 
-    // 🚀 COMPRIMIR POR CARGA MINERAL Y APLICAR FACTOR DE COEXTRUSIÓN
     recetaDinamica.value.forEach(item => {
         const destino = item.extrusoraDestino || 'UNICA';
         
         let factorCarga = 1;
-        if (destino === tolvaMasa && cargaPorc > 0) {
-            factorCarga = (100 - cargaPorc) / 100;
-        }
+        if (destino === tolvaMasa && cargaPorc > 0) factorCarga = (100 - cargaPorc) / 100;
 
         let factorCoex = 1;
         if (usaCoextrusion) {
@@ -967,7 +993,6 @@ const procesarGuardado = async () => {
         }
     }
 
-    // 🚀 LÓGICA AÑADIDA: CARGA MINERAL CUBRIENDO EL HUECO DEJADO POR LA COMPRESIÓN
     if (cargaPorc > 0) {
         const mpCarga = buscarInsumoDb(['CARGA', 'CARBONATO', 'TIZA']);
         if (mpCarga) {
@@ -1131,18 +1156,32 @@ defineExpose({ form, error, mensaje, registrarProduccion, recetaDinamica });
                 </div>
 
                 <div style="margin-top: 15px; border-bottom: 1px dashed #7f8c8d; padding-bottom: 5px; margin-bottom: 10px;">
-    <label class="check-container" style="color: #f39c12; margin: 0 !important;">
-        <input type="checkbox" v-model="form.esProductoColor" /> 🎨 Lleva Masterbatch
-    </label>
-</div>
+                    <label class="check-container" style="color: #f39c12; margin: 0 !important;">
+                        <input type="checkbox" v-model="form.esProductoColor" /> 🎨 Lleva Masterbatch
+                    </label>
+                </div>
 
-<div v-if="mostrarCajaColor || form.esProductoColor" class="box-color">
-    <label style="color: #f39c12;">🎨 Seleccione Color:</label>
-    <select v-model="form.masterbatchId">
-        <option disabled value="">Elegir Masterbatch</option>
-        <option v-for="mb in todosLosMasterbatches" :key="mb.id" :value="mb.id">{{ mb.nombre }}</option>
-    </select>
-</div>
+                <div v-if="mostrarCajaColor || form.esProductoColor || esProductoBlackout" class="box-color">
+                    
+                    <label style="color: #f39c12;">🎨 Seleccione Color / Masterbatch:</label>
+                    <select v-model="form.masterbatchId">
+                        <option disabled value="">Elegir Masterbatch...</option>
+                        <option v-for="mb in todosLosMasterbatches" :key="mb.id" :value="mb.id">{{ mb.nombre }}</option>
+                    </select>
+
+                    <!-- SELECTOR EXCLUSIVO PARA BLACKOUT (Solo los botones) -->
+                    <div v-if="esProductoBlackout" style="margin-top: 10px; padding: 10px; background: #ebf5fb; border: 1px dashed #3498db; border-radius: 6px;">
+                        <label style="color: #2980b9; font-weight: bold; margin-bottom: 8px; margin-top: 0;">⚫ Nivel de Blackout (Master Blanco):</label>
+                        <div style="display: flex; gap: 20px; align-items: center;">
+                            <label class="check-container" style="color: #2c3e50; margin: 0 !important;">
+                                <input type="radio" v-model="form.tipoBlackout" value="SIMPLE" /> Simple (5%)
+                            </label>
+                            <label class="check-container" style="color: #2c3e50; margin: 0 !important;">
+                                <input type="radio" v-model="form.tipoBlackout" value="DOBLE" /> Doble (10%)
+                            </label>
+                        </div>
+                    </div>
+                </div>
 
                 <div class="fila-input" style="margin-top: 5px;">
                     <div style="flex:1">

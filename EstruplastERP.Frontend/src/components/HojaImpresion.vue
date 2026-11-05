@@ -415,6 +415,13 @@ const tituloLimpioParaPDF = computed(() => {
     }
 
     const upper = tituloFinal.toUpperCase();
+    
+    // 🚀 MEJORA: Agregar etiqueta de nivel de Blackout al título del PDF
+    if (upper.includes('BLACKOUT')) {
+        const nivel = String(props.form?.tipoBlackout || 'SIMPLE').toUpperCase();
+        tituloFinal = `${tituloFinal} (${nivel})`;
+    }
+
     const prefijos = ['LAMINADO A FAZON -', 'LAMINADO A FAZON-', 'FAZON -', 'FAZON-', 'FAZON '];
     for (const pref of prefijos) {
         if (upper.startsWith(pref)) return tituloFinal.substring(pref.length).trim();

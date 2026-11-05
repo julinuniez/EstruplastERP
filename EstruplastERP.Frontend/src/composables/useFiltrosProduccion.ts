@@ -35,7 +35,9 @@ export function useFiltrosProduccion(
 
     const mostrarCajaColor = computed(() => {
         if (productoSeleccionado.value) {
-            if ((productoSeleccionado.value.nombre || '').toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes('COLOR')) return true;
+            const nom = (productoSeleccionado.value.nombre || '').toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+            // 🚀 AGREGAMOS 'BLACKOUT' COMO ACTIVADOR DE COLOR
+            if (nom.includes('COLOR') || nom.includes('BLACKOUT')) return true;
         }
         if (recetaDinamica.value && recetaDinamica.value.length > 0) {
             return recetaDinamica.value.some(r => Number(r.materiaPrimaId) === 22 || r.esColor === true);
@@ -113,17 +115,13 @@ export function useFiltrosProduccion(
         const esFazonOp = productoSeleccionado.value?.esFazon || 
                           (productoSeleccionado.value?.nombre || '').toUpperCase().includes('FAZON');
 
-        const materialesBaseAbstractos = [
-            "POLIPROPILENO", "PEAD", "PEBD", "PAI", "POLIETILENO", 
-            "ABS", "RESISTENTE AL FREON", "ALTO IMPACTO"
-        ];
-
         return listaTodasMateriasPrimas.value.filter(mp => {
             const nombre = (mp.nombre || '').toUpperCase().trim();
             const rubro = (mp.rubro || '').toUpperCase().trim();
             const clienteIdMp = Number(mp.clienteId) || 0;
 
-            if (materialesBaseAbstractos.includes(nombre)) return false;
+            // 🚀 CANDADO ELIMINADO: Ya no bloqueamos la lista "materialesBaseAbstractos".
+            // Ahora vas a poder buscar y seleccionar tus plásticos base (PAI, ABS, PEAD, etc.) para agregarlos al 50%.
 
             if (nombre.includes('[MOLIDO]') || rubro.includes('MOLIDO')) {
                 if (clienteIdMp === 0) return true;
@@ -143,7 +141,6 @@ export function useFiltrosProduccion(
         const factor = factorMerma.value;
 
         recetaDinamica.value.forEach(item => {
-            // 🚀 ARREGLO CRÍTICO: Se quitó el .toString() peligroso
             const cantidadCruda = item.cantidad || item.cantidadOriginal || 0;
             const porcentajeInsumo = Number(cantidadCruda) || 0;
             
@@ -151,7 +148,6 @@ export function useFiltrosProduccion(
             const consumoReal = Number((pesoNetoInsumo * factor).toFixed(3));
             const idMaterial = Number(item.materiaPrimaId || item.id);
 
-            // Si es un ítem de interfaz sin ID válido, lo ignoramos para no tirar error
             if (!idMaterial || idMaterial === 0) return;
 
             let stockDisponible = 0;

@@ -101,6 +101,20 @@ namespace EstruplastERP.Api.Controllers
             return Ok(lista);
         }
 
+        [HttpPost("calcular")]
+        public async Task<ActionResult<SimulacionResponseDto>> CalcularOrden([FromBody] SimulacionRequestDto dto)
+        {
+            try
+            {
+                var resultado = await _produccionService.CalcularSimulacionOrden(dto);
+                return Ok(resultado);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new { mensaje = $"Error en el cálculo: {ex.Message}" });
+            }
+        }
+
         [HttpPost]
         public async Task<ActionResult<OrdenProduccion>> PostOrden([FromBody] NuevaOrdenDto dto)
         {

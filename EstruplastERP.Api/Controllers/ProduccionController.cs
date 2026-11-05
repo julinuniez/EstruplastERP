@@ -354,8 +354,8 @@ namespace EstruplastERP.Api.Controllers
                         Largo = o.Largo,
                         Ancho = o.Ancho,
                         Espesor = o.Espesor,
-                        EsBobina = o.Largo == 0 || (o.Producto != null && o.Producto.Nombre.ToUpper().Contains("BOBINA")),
-                        KilosPorBobina = (o.Largo == 0 && o.Cantidad > 0) ? Math.Round(o.KilosEstimados / o.Cantidad, 2) : 0,
+                        EsBobina = o.EsBobina || o.Largo == 0 || o.Largo > 5000 || (o.Producto != null && o.Producto.Nombre.ToUpper().Contains("BOBINA")),
+                        KilosPorBobina = (o.EsBobina || o.Largo == 0 || o.Largo > 5000) && o.Cantidad > 0 ? Math.Round(o.KilosEstimados / o.Cantidad, 2) : 0,
                         Estado = o.Estado.ToString(),
                         o.Cantidad
                     }).ToList()
