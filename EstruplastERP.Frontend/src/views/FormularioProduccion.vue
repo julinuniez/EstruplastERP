@@ -234,10 +234,10 @@ const recalcularMatrizYProporciones = () => {
 
     // 1. GESTIÓN DEL COLOR Y BLACKOUT
     if (form.value.masterbatchId && quiereColor) {
-        const mpColorElegido = listaTodasMateriasPrimas.value.find(m => m.id === form.value.masterbatchId);
+        // 🚀 CORRECCIÓN CRÍTICA: Convertir ambos a Number() para que no falle el comparador
+        const mpColorElegido = listaTodasMateriasPrimas.value.find(m => Number(m.id) === Number(form.value.masterbatchId));
         
         if (mpColorElegido) {
-            // 🚀 Determinamos el porcentaje: 5% o 10% si es blackout, sino 2% por defecto
             let porcBase = 2;
             if (esProductoBlackout.value) {
                 porcBase = form.value.tipoBlackout === 'DOBLE' ? 10 : 5;
@@ -246,6 +246,7 @@ const recalcularMatrizYProporciones = () => {
             let itemColorBase = recetaDinamica.value.find(isGenericColor);
             
             if (itemColorBase) {
+                // Sobreescribe el color de la BD con el que elegiste en el selector
                 itemColorBase.materiaPrimaId = mpColorElegido.id;
                 itemColorBase.nombreInsumo = mpColorElegido.nombre;
                 itemColorBase.densidad = mpColorElegido.pesoEspecifico || 1.1;
@@ -642,6 +643,7 @@ async function CargarDatosProductos(id: number) {
                 
                 const n = String(r.nombreInsumo || r.nombreMateriaPrima || mp?.nombre || '').toUpperCase();
                 const cant = Number(r.cantidad || r.porcentaje || 0);
+                const catId = mp ? Number(mp.categoriaInsumoId || mp.CategoriaInsumoId || 0) : 0;
 
                 if (n.includes('CARGA') || n.includes('CARBONATO') || n.includes('TIZA')) {
                     form.value.aditivoCarga = cant;
@@ -655,6 +657,11 @@ async function CargarDatosProductos(id: number) {
                 } else if (n.includes('ESTEARATO')) {
                     form.value.conEstearato = true;
                 } else {
+                    // 🚀 NUEVO: Vincular el masterbatch de la BD al selector para que no quede vacío
+                    if (catId === 2 || n.includes('MB ') || n.includes('MASTER') || n.includes('COLOR')) {
+                        form.value.masterbatchId = mpId;
+                    }
+
                     nuevaReceta.push({
                         id: r.id || Math.random(),
                         materiaPrimaId: mpId,

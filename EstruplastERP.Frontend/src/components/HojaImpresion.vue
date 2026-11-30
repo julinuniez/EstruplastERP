@@ -414,12 +414,29 @@ const tituloLimpioParaPDF = computed(() => {
         }
     }
 
-    const upper = tituloFinal.toUpperCase();
+    let upper = tituloFinal.toUpperCase();
     
     // 🚀 MEJORA: Agregar etiqueta de nivel de Blackout al título del PDF
     if (upper.includes('BLACKOUT')) {
-        const nivel = String(props.form?.tipoBlackout || 'SIMPLE').toUpperCase();
-        tituloFinal = `${tituloFinal} (${nivel})`;
+        const obs = String(props.form?.observacion || '').toUpperCase();
+        let nivel = 'SIMPLE'; // Por defecto
+        
+        // Primero intentamos leer de la propiedad directa (para cuando estás creando)
+        if (props.form?.tipoBlackout) {
+            nivel = String(props.form.tipoBlackout).toUpperCase();
+        } 
+        // Si no está, leemos de la observación (para cuando imprimes desde el historial)
+        else if (obs.includes('[BLACKOUT DOBLE]')) {
+            nivel = 'DOBLE';
+        } else if (obs.includes('[BLACKOUT SIMPLE]')) {
+            nivel = 'SIMPLE';
+        }
+
+        // Evitamos duplicar si ya dice SIMPLE o DOBLE en el nombre base de la BD
+        if (!upper.includes(`(${nivel})`)) {
+            tituloFinal = `${tituloFinal} (${nivel})`;
+            upper = tituloFinal.toUpperCase();
+        }
     }
 
     const prefijos = ['LAMINADO A FAZON -', 'LAMINADO A FAZON-', 'FAZON -', 'FAZON-', 'FAZON '];
@@ -428,7 +445,6 @@ const tituloLimpioParaPDF = computed(() => {
     }
     return tituloFinal;
 });
-
 const observacionLimpia = computed(() => {
     if (!props.form?.observacion) return '-';
     let limpia = props.form.observacion
@@ -477,6 +493,25 @@ const tieneBrillo = computed(() => verificarCaracteristica('conBrillo', 'ConBril
 const llevaFilm = computed(() => verificarCaracteristica('llevaFilm', 'LlevaFilm', ['FILM'])); 
 const esGofrado = computed(() => verificarCaracteristica('esGofrado', 'EsGofrado'));
 const tieneUV = computed(() => verificarCaracteristica('aditivoUV', 'AditivoUV', ['UV']));
+const tipoBlackoutVisual = computed(() => {
+    const obs = String(props.form?.observacion || '').toUpperCase();
+    
+    // 1. Si estás en la pantalla de crear orden y seleccionaste el tipo (está en memoria)
+    if (props.form?.tipoBlackout) {
+        return String(props.form.tipoBlackout).toUpperCase();
+    }
+    
+    // 2. Si lo estás imprimiendo desde el historial (lee el texto guardado)
+    if (obs.includes('[BLACKOUT DOBLE]')) return 'DOBLE';
+    if (obs.includes('[BLACKOUT SIMPLE]')) return 'SIMPLE';
+    
+    // 3. Respaldo: si el nombre del producto dice blackout, lo asume simple por defecto
+    const n1 = String(props.form?.productoNombre || '').toUpperCase();
+    const n2 = String(props.producto?.nombre || '').toUpperCase();
+    if (n1.includes('BLACKOUT') || n2.includes('BLACKOUT')) return 'SIMPLE';
+    
+    return null; // Si devuelve null, el recuadro no se dibuja
+});
 
 const tipoCorona = computed(() => {
     let val = props.form?.tipoCorona || props.form?.TipoCorona || props.producto?.tipoCorona || props.producto?.TipoCorona;
@@ -580,6 +615,10 @@ const notasPedidoVisibles = computed(() => {
         </div>
 
         <div class="ficha-tecnica-pdf" style="margin-top: -4px;" v-if="tieneBrillo || llevaFilm || tipoCorona || esGofrado || tieneUV || form?.esImpresion">
+            <div class="dato-box-pdf" v-if="tipoBlackoutVisual">
+                <span class="label-tech-pdf">BLACKOUT</span>
+                <span class="valor-tech-pdf">{{ tipoBlackoutVisual }}</span>
+            </div>
             <div class="dato-box-pdf" v-if="form?.esImpresion || form?.cargaImpresion > 0">
                 <span class="label-tech-pdf">CARGA (IMPRESIÓN)</span>
                 <span class="valor-tech-pdf">{{ form?.cargaImpresion || form?.aditivoCarga || 0 }} Kg/Porc</span>

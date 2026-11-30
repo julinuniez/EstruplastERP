@@ -147,7 +147,11 @@ const abrirModalGrupo = (codigo: string | null | undefined) => {
 
 const getObservacionLimpia = (obs: string | undefined) => {
     if (!obs) return ''
-    return obs.replace(/\[Grupo: HC-[^\]]+\]/g, '').replace(/\[LOTE: HC-[^\]]+\]/g, '').trim()
+    return obs.replace(/\[Grupo: HC-[^\]]+\]/g, '')
+              .replace(/\[LOTE: HC-[^\]]+\]/g, '')
+              .replace(/\[BLACKOUT SIMPLE\]/g, '') // Limpiamos el tag visualmente
+              .replace(/\[BLACKOUT DOBLE\]/g, '') // Limpiamos el tag visualmente
+              .trim()
 }
 
 const produccionesFiltradas = computed(() => {
@@ -870,6 +874,8 @@ defineExpose({ cargarHistorial })
                         <td class="td-prod">
                             <span class="prod-nombre">{{ p.producto }}</span>
                             <div v-if="p.color || p.conBrillo || p.llevaFilm || p.aditivoUV || (p.tipoCorona && p.tipoCorona !== 'Ninguno')" class="tags-produccion">
+                                <span v-if="(p.observacion || '').includes('[BLACKOUT SIMPLE]')" class="tag-extra" style="background:#1e293b; color:#f8fafc; border-color:#0f172a;">⚫ BLACKOUT SIMPLE</span>
+                                <span v-if="(p.observacion || '').includes('[BLACKOUT DOBLE]')" class="tag-extra" style="background:#000000; color:#ffffff; border-color:#000000;">⚫ BLACKOUT DOBLE</span>
                                 <span v-if="p.color" class="tag-color">🎨 {{ p.color.toUpperCase() }}</span>
                                 <span v-if="p.conBrillo" class="tag-extra">✨ Brillo</span>
                                 <span v-if="p.llevaFilm" class="tag-extra">🛡️ Film</span>
